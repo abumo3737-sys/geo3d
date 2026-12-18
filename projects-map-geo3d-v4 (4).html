@@ -1,0 +1,1422 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>خريطة المشاريع المساحية + عارض 3D و 3DGS الجغرافي (v4)</title>
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.7.0/mapbox-gl.css" rel="stylesheet" />
+  <script src="https://api.mapbox.com/mapbox-gl-js/v3.7.0/mapbox-gl.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
+
+    window.THREE_ESM = { THREE, GLTFLoader, DRACOLoader, PLYLoader };
+    window.dispatchEvent(new Event('three-esm-ready'));
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Tahoma, Arial, sans-serif; }
+    body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: #0f172a; color: #0f172a; }
+
+    #main-workspace { display: flex; flex: 1; min-height: 0; overflow: hidden; position: relative; }
+
+    #sidebar {
+      width: 360px; background: #ffffff; border-left: 1px solid #e2e8f0;
+      display: flex; flex-direction: column; z-index: 3; flex-shrink: 0;
+    }
+
+    .logo-box-wrapper {
+      background: #0f172a; padding: 10px 16px 6px;
+      display: flex; flex-direction: column; align-items: center; gap: 5px;
+    }
+    .logo-box {
+      width: 68px; height: 68px; border-radius: 14px; background: #1e293b;
+      border: 2px solid #38bdf8; display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .logo-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .logo-placeholder { color: #cbd5e1; font-size: 11px; text-align: center; padding: 4px; }
+    .logo-upload-btn {
+      font-size: 11px; color: #e2e8f0; background: #1e293b; border: 1px solid #475569;
+      border-radius: 6px; padding: 3px 9px; cursor: pointer;
+    }
+    .logo-upload-btn:hover { background: #334155; }
+
+    .sidebar-header {
+      padding: 6px 14px 10px; background: #0f172a; color: #fff;
+      font-weight: bold; font-size: 14px; text-align: center;
+    }
+
+    .toolbar {
+      display: flex; gap: 6px; padding: 8px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;
+    }
+
+    .btn {
+      border: none; border-radius: 6px; padding: 7px 10px; font-size: 12px;
+      font-weight: bold; cursor: pointer; transition: opacity 0.15s ease, background-color 0.15s ease;
+    }
+    .btn:hover { opacity: 0.93; }
+    .btn-primary { background: #2563eb; color: #fff; flex: 1; }
+    .btn-secondary { background: #e2e8f0; color: #0f172a; }
+    .btn-pick { background: #0ea5e9; color: #fff; width: 100%; margin-bottom: 6px; }
+    .btn-pick.picking { background: #d97706; }
+    .btn-success { background: #16a34a; color: #fff; flex: 1; }
+    .btn-accent { background: #0284c7; color: #fff; }
+    .btn-warning { background: #f59e0b; color: #0f172a; }
+    .btn-danger { background: #dc2626; color: #fff; }
+    .btn-danger-soft { background: #fee2e2; color: #991b1b; }
+
+    #add-project-panel {
+      display: none; padding: 10px; background: #f1f5f9; border-bottom: 2px solid #2563eb;
+      max-height: 58vh; overflow-y: auto;
+    }
+    #add-project-panel.open { display: block; }
+    .form-group { margin-bottom: 7px; }
+    .form-group label { display: block; font-size: 11px; font-weight: bold; color: #334155; margin-bottom: 2px; }
+    .form-group input, .form-group textarea, .form-group select {
+      width: 100%; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px;
+      font-size: 12px; background: #fff; color: #0f172a;
+    }
+    .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .form-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+
+    .model-fields-box {
+      background: #e2e8f0; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; margin-bottom: 8px;
+    }
+    .model-fields-title { font-size: 11px; font-weight: bold; color: #0f172a; margin-bottom: 6px; }
+    .file-pick-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+    .file-pick-name { font-size: 11px; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .coords-readout {
+      font-size: 11px; color: #0f172a; background: #e0f2fe; border: 1px dashed #0284c7;
+      border-radius: 6px; padding: 5px; margin-bottom: 7px; text-align: center;
+    }
+    .form-actions { display: flex; gap: 6px; }
+
+    #project-list { list-style: none; overflow-y: auto; flex: 1; padding: 8px; }
+    .project-item {
+      padding: 10px 12px; margin-bottom: 8px; border: 1px solid #e2e8f0; border-radius: 8px;
+      cursor: pointer; background: #fff; transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .project-item:hover, .project-item.active { background: #eff6ff; border-color: #2563eb; }
+    .project-item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+    .project-title { font-weight: bold; color: #0f172a; font-size: 13px; line-height: 1.35; }
+    .project-badges { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .model-badge { font-size: 10px; font-weight: bold; padding: 2px 6px; border-radius: 999px; white-space: nowrap; }
+    .badge-3d { background: #dbeafe; color: #1d4ed8; }
+    .badge-3dgs { background: #fef3c7; color: #92400e; }
+    .project-meta { font-size: 11px; color: #475569; }
+    .project-item-footer {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      margin-top: 7px; padding-top: 6px; border-top: 1px solid #f1f5f9;
+    }
+    .mini-del-btn {
+      background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; border-radius: 5px;
+      padding: 3px 8px; font-size: 10.5px; font-weight: bold; cursor: pointer;
+    }
+    .mini-del-btn:hover { background: #fecaca; }
+
+    #map-stage { position: relative; flex: 1; height: 100%; min-width: 0; background: #1e293b; }
+    #map { width: 100%; height: 100%; }
+    #map.picking-mode { cursor: crosshair !important; }
+
+    #terrain-controls {
+      position: absolute; top: 12px; right: 12px; z-index: 4; display: flex; align-items: center; gap: 8px;
+      background: rgba(15, 23, 42, 0.9); color: #f8fafc; border: 1px solid #334155; border-radius: 8px;
+      padding: 6px 10px; font-size: 11px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+    #terrain-controls label { display: flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+    #terrain-exag { width: 72px; accent-color: #38bdf8; }
+
+    #map-overlay-notice {
+      position: absolute; top: 54px; left: 56px; right: 12px; z-index: 4;
+      background: rgba(15, 23, 42, 0.92); color: #f8fafc; border: 1px solid #334155; border-radius: 8px;
+      padding: 8px 12px; font-size: 12px; line-height: 1.5; display: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    }
+    #map-overlay-notice.visible { display: block; }
+    #map-overlay-notice.error-state { background: rgba(127, 29, 29, 0.95); border-color: #f87171; color: #fef2f2; }
+
+    #spatial-3d-inspector {
+      display: none; position: absolute; bottom: 14px; right: 14px; width: 420px;
+      max-width: calc(100% - 28px); max-height: calc(100% - 76px);
+      background: rgba(15, 23, 42, 0.96); color: #f8fafc; border: 1px solid #38bdf8; border-radius: 12px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55); z-index: 6; overflow: hidden; flex-direction: column;
+    }
+    #spatial-3d-inspector.open { display: flex; }
+
+    .inspector-header {
+      display: flex; align-items: center; justify-content: space-between; padding: 9px 12px;
+      background: #020617; border-bottom: 1px solid #1e293b; gap: 8px;
+    }
+    .inspector-title-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .inspector-title { font-size: 13px; font-weight: bold; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .inspector-header-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .inspector-close-btn {
+      background: #1e293b; color: #e2e8f0; border: 1px solid #475569; border-radius: 6px;
+      padding: 3px 8px; font-size: 11px; cursor: pointer;
+    }
+    .inspector-close-btn:hover { background: #334155; }
+    .inspector-del-model-btn {
+      background: #7f1d1d; color: #fecaca; border: 1px solid #ef4444; border-radius: 6px;
+      padding: 3px 8px; font-size: 11px; font-weight: bold; cursor: pointer;
+    }
+    .inspector-del-model-btn:hover { background: #991b1b; }
+
+    .inspector-body { padding: 10px 12px; font-size: 11.5px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+
+    .model-source-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 6px 8px; font-size: 11px;
+    }
+    .model-source-name { color: #e2e8f0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+
+    .quick-3d-tools { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+
+    .align-group {
+      background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 8px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .align-group-title { font-size: 11px; font-weight: bold; color: #38bdf8; display: flex; justify-content: space-between; align-items: center; }
+    .slider-row { display: grid; grid-template-columns: 78px 1fr 56px; align-items: center; gap: 6px; font-size: 11px; }
+    .slider-row input[type="range"] { width: 100%; accent-color: #38bdf8; }
+    .slider-val { text-align: left; direction: ltr; font-family: monospace; color: #fbbf24; font-size: 11px; }
+    .align-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+
+    .inspector-status-note {
+      font-size: 11px; color: #cbd5e1; background: #0f172a; border: 1px solid #334155;
+      border-radius: 6px; padding: 6px 8px; line-height: 1.45; word-break: break-word;
+    }
+    .inspector-status-note.error { background: #450a0a; border-color: #ef4444; color: #fecaca; }
+    .inspector-status-note.success { background: #052e16; border-color: #22c55e; color: #bbf7d0; }
+
+    .custom-logo-marker {
+      width: 44px; height: 44px; border-radius: 50%; background: #ffffff; border: 3px solid #2563eb;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45); overflow: hidden; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .custom-logo-marker.active-marker { border-color: #f59e0b; transform: scale(1.12); }
+    .custom-logo-marker img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .custom-logo-marker .marker-fallback { font-size: 11px; font-weight: bold; color: #0f172a; }
+
+    .mapboxgl-popup-content { text-align: right; direction: rtl; min-width: 245px; padding: 14px; border-radius: 8px; }
+    .popup-title { font-weight: bold; font-size: 15px; color: #0f172a; margin-bottom: 8px; }
+    .popup-row { font-size: 13px; color: #334155; margin-bottom: 5px; }
+    .popup-actions { margin-top: 10px; display: flex; gap: 6px; flex-wrap: wrap; }
+
+    #token-bar {
+      background: #020617; border-top: 1px solid #1e293b; padding: 8px 14px;
+      display: flex; align-items: center; gap: 8px; z-index: 10; flex-wrap: wrap;
+    }
+    .token-label { font-size: 12px; font-weight: bold; color: #e2e8f0; white-space: nowrap; }
+    #mapbox-token-input {
+      flex: 1; min-width: 220px; padding: 6px 10px; border-radius: 6px; border: 1px solid #334155;
+      background: #0f172a; color: #f8fafc; font-size: 12px; direction: ltr; text-align: left;
+    }
+    #mapbox-token-input:focus { outline: none; border-color: #38bdf8; }
+    .token-status { font-size: 11px; color: #94a3b8; white-space: nowrap; }
+    .token-status.active { color: #4ade80; }
+  </style>
+</head>
+<body>
+  <div id="main-workspace">
+    <aside id="sidebar">
+      <div class="logo-box-wrapper">
+        <div class="logo-box">
+          <span class="logo-placeholder" id="logo-placeholder">شعار المهندس</span>
+          <img id="logo-preview" alt="شعار المهندس" style="display: none;" />
+        </div>
+        <button type="button" class="logo-upload-btn" id="logo-upload-btn">اختيار صورة الشعار</button>
+        <input type="file" id="logo-file-input" accept="image/*" style="opacity: 0; position: absolute; width: 1px; height: 1px; pointer-events: none;" />
+      </div>
+
+      <div class="sidebar-header">المشاريع المساحية + عارض 3D / 3DGS</div>
+
+      <div class="toolbar">
+        <button type="button" class="btn btn-primary" id="toggle-add-btn">+ إضافة مشروع</button>
+        <button type="button" class="btn btn-secondary" id="export-json-btn">تصدير JSON</button>
+      </div>
+
+      <form id="add-project-panel">
+        <div class="form-group">
+          <label for="proj-name">اسم المشروع *</label>
+          <input type="text" id="proj-name" required placeholder="مثال: بوابة قصر أو مجسم موقع" />
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="proj-type">النوع</label>
+            <input type="text" id="proj-type" placeholder="طرق / عقارية / 3DGS" />
+          </div>
+          <div class="form-group">
+            <label for="proj-year">السنة</label>
+            <input type="text" id="proj-year" placeholder="2026" />
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="proj-area">النطاق أو المساحة</label>
+          <input type="text" id="proj-area" placeholder="مثال: 10 كم أو 15,000 م²" />
+        </div>
+
+        <div class="model-fields-box">
+          <div class="model-fields-title">بيانات النموذج الجغرافي (3D / 3DGS)</div>
+          <div class="form-group">
+            <label for="proj-model-kind">نوع التمثيل</label>
+            <select id="proj-model-kind">
+              <option value="none">خريطة فقط</option>
+              <option value="3d">نموذج ثلاثي الأبعاد (3D: GLB / GLTF)</option>
+              <option value="3dgs">نموذج 3DGS (PLY / SPLAT)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="proj-model-url">رابط النموذج أو اختر ملفاً محلياً</label>
+            <input type="text" id="proj-model-url" placeholder="https://... (.glb / .gltf / .ply / .splat)" />
+            <div class="file-pick-row">
+              <button type="button" class="btn btn-secondary" id="pick-model-file-btn" style="padding: 4px 8px; font-size: 11px;">ملف محلي</button>
+              <span class="file-pick-name" id="model-file-name">لم يُختر ملف محلي</span>
+              <input type="file" id="proj-model-file" accept=".glb,.gltf,.ply,.splat,.ksplat,.spz,*/*" style="position:fixed;left:-9999px;opacity:0;" />
+            </div>
+          </div>
+
+          <div class="form-row-3">
+            <div class="form-group" style="margin-bottom:0;">
+              <label for="proj-altitude">الارتفاع (م)</label>
+              <input type="number" step="any" id="proj-altitude" value="0" />
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label for="proj-rotation">الدوران Z (°)</label>
+              <input type="number" step="any" id="proj-rotation" value="0" />
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label for="proj-scale">المقياس</label>
+              <input type="number" step="any" id="proj-scale" value="1" />
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-pick" id="pick-location-btn">تحديد الموقع بالضغط على الخريطة</button>
+        <div class="coords-readout" id="coords-readout">لم يُحدد موقع بعد</div>
+
+        <div class="form-group">
+          <label for="proj-notes">ملاحظات البطاقة</label>
+          <textarea id="proj-notes" rows="2" placeholder="تفاصيل التنفيذ..."></textarea>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-success">حفظ المشروع</button>
+          <button type="button" class="btn btn-secondary" id="cancel-add-btn">إلغاء</button>
+        </div>
+      </form>
+
+      <ul id="project-list"></ul>
+    </aside>
+
+    <div id="map-stage">
+      <div id="terrain-controls" title="التحكم بخريطة التضاريس ثلاثية الأبعاد">
+        <label>
+          <input type="checkbox" id="toggle-terrain-cb" checked />
+          خريطة التضاريس (DEM)
+        </label>
+        <span>المقياس:</span>
+        <input type="range" id="terrain-exag" min="0.5" max="3" step="0.1" value="1.2" />
+        <span id="terrain-exag-val">1.2x</span>
+      </div>
+
+      <div id="map-overlay-notice" role="status"></div>
+      <div id="map"></div>
+
+      <section id="spatial-3d-inspector" aria-label="أدوات محاذاة النموذج ثلاثي الأبعاد">
+        <div class="inspector-header">
+          <div class="inspector-title-wrap">
+            <span id="inspector-badge" class="model-badge badge-3d">3D</span>
+            <span id="inspector-title" class="inspector-title">محاذاة النموذج</span>
+          </div>
+          <div class="inspector-header-actions">
+            <button type="button" id="inspector-delete-model-btn" class="inspector-del-model-btn" title="إزالة النموذج من المشروع">حذف النموذج</button>
+            <button type="button" id="inspector-close-btn" class="inspector-close-btn">إغلاق</button>
+          </div>
+        </div>
+
+        <div class="inspector-body">
+          <div class="model-source-bar">
+            <span class="model-source-name" id="inspector-model-source">ملف النموذج: غير محدد</span>
+            <button type="button" id="inspector-replace-file-btn" class="btn btn-accent" style="padding: 3px 8px; font-size: 10.5px;">استبدال GLB/PLY</button>
+            <input type="file" id="inspector-replace-file-input" accept=".glb,.gltf,.ply,.splat,.ksplat,.spz,*/*" style="position:fixed;left:-9999px;opacity:0;" />
+          </div>
+
+          <div class="quick-3d-tools">
+            <button type="button" id="focus-model-btn" class="btn btn-primary" style="padding: 5px 6px; font-size: 10.5px;">تصويب الكاميرا</button>
+            <button type="button" id="auto-fit-scale-btn" class="btn btn-accent" style="padding: 5px 6px; font-size: 10.5px;">ملاءمة الحجم (25م)</button>
+            <button type="button" id="toggle-bbox-btn" class="btn btn-secondary" style="padding: 5px 6px; font-size: 10.5px;">إطار الحدود</button>
+          </div>
+
+          <div class="align-group">
+            <div class="align-group-title">
+              <span>المقياس والارتفاع</span>
+              <button type="button" id="snap-ground-btn" class="btn btn-warning" style="padding: 3px 8px; font-size: 10.5px;">ربط بالأرض تلقائياً</button>
+            </div>
+            <div class="slider-row">
+              <label for="align-scale">المقياس (Scale)</label>
+              <input type="range" id="align-scale" min="0.01" max="200" step="0.05" value="1" />
+              <span class="slider-val" id="val-scale">1.00</span>
+            </div>
+            <div class="slider-row">
+              <label for="align-alt">الارتفاع (Z م)</label>
+              <input type="range" id="align-alt" min="-200" max="500" step="0.5" value="0" />
+              <span class="slider-val" id="val-alt">0.0 م</span>
+            </div>
+          </div>
+
+          <div class="align-group">
+            <div class="align-group-title"><span>التدوير في جميع الاتجاهات</span></div>
+            <div class="slider-row">
+              <label for="align-rot-x">دوران X (°)</label>
+              <input type="range" id="align-rot-x" min="-180" max="180" step="1" value="90" />
+              <span class="slider-val" id="val-rot-x">90°</span>
+            </div>
+            <div class="slider-row">
+              <label for="align-rot-y">دوران Y (°)</label>
+              <input type="range" id="align-rot-y" min="-180" max="180" step="1" value="0" />
+              <span class="slider-val" id="val-rot-y">0°</span>
+            </div>
+            <div class="slider-row">
+              <label for="align-rot-z">دوران Z (°)</label>
+              <input type="range" id="align-rot-z" min="-180" max="180" step="1" value="0" />
+              <span class="slider-val" id="val-rot-z">0°</span>
+            </div>
+          </div>
+
+          <div class="align-group">
+            <div class="align-group-title"><span>إزاحة الموقع الجغرافي (متر)</span></div>
+            <div class="slider-row">
+              <label for="align-offset-x">شرق / غرب</label>
+              <input type="range" id="align-offset-x" min="-200" max="200" step="0.5" value="0" />
+              <span class="slider-val" id="val-offset-x">0.0 م</span>
+            </div>
+            <div class="slider-row">
+              <label for="align-offset-y">شمال / جنوب</label>
+              <input type="range" id="align-offset-y" min="-200" max="200" step="0.5" value="0" />
+              <span class="slider-val" id="val-offset-y">0.0 م</span>
+            </div>
+          </div>
+
+          <div class="align-actions">
+            <button type="button" id="save-alignment-btn" class="btn btn-success">حفظ المحاذاة</button>
+            <button type="button" id="reset-alignment-btn" class="btn btn-secondary">إعادة ضبط</button>
+            <button type="button" id="delete-project-from-inspector-btn" class="btn btn-danger">حذف المشروع</button>
+          </div>
+
+          <div id="inspector-status-note" class="inspector-status-note">
+            اختر مشروعاً من نوع 3D أو 3DGS لعرضه وضبط محاذاته مباشرة فوق التضاريس.
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <footer id="token-bar" aria-label="إعداد توكن Mapbox">
+    <label for="mapbox-token-input" class="token-label">توكن Mapbox:</label>
+    <input
+      type="text"
+      id="mapbox-token-input"
+      placeholder="الصق مفتاح Mapbox Access Token (pk....) هنا لتفعيل الخريطة والتضاريس..."
+      autocomplete="off"
+      spellcheck="false"
+    />
+    <button type="button" id="apply-token-btn" class="btn btn-accent">تفعيل الخريطة</button>
+    <button type="button" id="clear-token-btn" class="btn btn-danger-soft">مسح</button>
+    <span id="token-status" class="token-status">بانتظار لصق التوكن</span>
+  </footer>
+
+  <script>
+    const STORAGE_KEY = 'survey_projects_mapbox_v6_geo3d_pro';
+    const TOKEN_STORAGE_KEY = 'survey_mapbox_access_token_v1';
+    const LOGO_STORAGE_KEY = 'survey_engineer_logo_v1';
+
+    const defaultProjects = [
+      {
+        id: 1,
+        name: 'الرفع المساحي لمحور الطريق الدائري',
+        coords: [49.102, 14.542],
+        type: 'طرق وبنية تحتية',
+        year: '2025',
+        area: '14.5 كم طولي',
+        notes: 'تنفيذ رفع تفصيلي وإعداد الميزانية الطولية والعرضية.',
+        modelKind: 'none',
+        modelUrl: '',
+        altitude: 0,
+        rotX: 90,
+        rotY: 0,
+        rotZ: 0,
+        scale: 1,
+        offsetX: 0,
+        offsetY: 0,
+        snapToGround: true
+      },
+      {
+        id: 2,
+        name: 'نموذج تجريبي ثلاثي الأبعاد (3D)',
+        coords: [49.128, 14.535],
+        type: 'نمذجة 3D / BIM',
+        year: '2026',
+        area: '28,400 م²',
+        notes: 'يمكنك استخدام أدوات المحاذاة أو إرفاق ملف GLB / PLY محلي وعرضه وحذفه مباشرة.',
+        modelKind: '3d',
+        modelUrl: '',
+        altitude: 0,
+        rotX: 90,
+        rotY: 0,
+        rotZ: 0,
+        scale: 1,
+        offsetX: 0,
+        offsetY: 0,
+        snapToGround: true
+      }
+    ];
+
+    const overlayNotice = document.getElementById('map-overlay-notice');
+    const tokenInput = document.getElementById('mapbox-token-input');
+    const applyTokenBtn = document.getElementById('apply-token-btn');
+    const clearTokenBtn = document.getElementById('clear-token-btn');
+    const tokenStatus = document.getElementById('token-status');
+
+    const toggleTerrainCb = document.getElementById('toggle-terrain-cb');
+    const terrainExagInput = document.getElementById('terrain-exag');
+    const terrainExagVal = document.getElementById('terrain-exag-val');
+
+    function setOverlayNotice(message, isError = false) {
+      if (!message) {
+        overlayNotice.textContent = '';
+        overlayNotice.classList.remove('visible', 'error-state');
+        return;
+      }
+      overlayNotice.textContent = message;
+      overlayNotice.classList.add('visible');
+      overlayNotice.classList.toggle('error-state', Boolean(isError));
+    }
+
+    function loadProjects() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch (e) {}
+      return [...defaultProjects];
+    }
+
+    function saveProjects() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(projects)); } catch (e) {}
+    }
+
+    function loadSavedToken() {
+      try { return (localStorage.getItem(TOKEN_STORAGE_KEY) || '').trim(); } catch (e) { return ''; }
+    }
+
+    function saveToken(token) {
+      try {
+        if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+        else localStorage.removeItem(TOKEN_STORAGE_KEY);
+      } catch (e) {}
+    }
+
+    let projects = loadProjects();
+    let activeProjectId = null;
+    let activePopup = null;
+    let currentLogoSrc = '';
+    let isPickingLocation = false;
+    let pickedCoords = null;
+    let draftMarker = null;
+    let selectedLocalModelUrl = '';
+    let selectedLocalModelName = '';
+    let selectedLocalModelFile = null;
+    let showBoundingBox = true;
+    let lastLoadedModelMaxDim = 16;
+
+    let map = null;
+    let styleReady = false;
+    let activeThreeLayer = null;
+
+    const sessionLocalUrls = new Map();
+    const sessionLocalFiles = new Map();
+
+    const listEl = document.getElementById('project-list');
+    const logoPreview = document.getElementById('logo-preview');
+    const logoPlaceholder = document.getElementById('logo-placeholder');
+    const logoUploadBtn = document.getElementById('logo-upload-btn');
+    const logoFileInput = document.getElementById('logo-file-input');
+
+    const toggleAddBtn = document.getElementById('toggle-add-btn');
+    const addPanel = document.getElementById('add-project-panel');
+    const cancelAddBtn = document.getElementById('cancel-add-btn');
+    const pickLocationBtn = document.getElementById('pick-location-btn');
+    const coordsReadout = document.getElementById('coords-readout');
+    const exportJsonBtn = document.getElementById('export-json-btn');
+    const mapContainerEl = document.getElementById('map');
+
+    const modelKindSelect = document.getElementById('proj-model-kind');
+    const modelUrlInput = document.getElementById('proj-model-url');
+    const pickModelFileBtn = document.getElementById('pick-model-file-btn');
+    const modelFileInput = document.getElementById('proj-model-file');
+    const modelFileNameEl = document.getElementById('model-file-name');
+
+    const inspectorEl = document.getElementById('spatial-3d-inspector');
+    const inspectorBadge = document.getElementById('inspector-badge');
+    const inspectorTitle = document.getElementById('inspector-title');
+    const inspectorCloseBtn = document.getElementById('inspector-close-btn');
+    const inspectorDeleteModelBtn = document.getElementById('inspector-delete-model-btn');
+    const inspectorModelSourceEl = document.getElementById('inspector-model-source');
+    const inspectorReplaceFileBtn = document.getElementById('inspector-replace-file-btn');
+    const inspectorReplaceFileInput = document.getElementById('inspector-replace-file-input');
+    const inspectorStatusNote = document.getElementById('inspector-status-note');
+
+    const focusModelBtn = document.getElementById('focus-model-btn');
+    const autoFitScaleBtn = document.getElementById('auto-fit-scale-btn');
+    const toggleBboxBtn = document.getElementById('toggle-bbox-btn');
+
+    const alignScale = document.getElementById('align-scale');
+    const alignAlt = document.getElementById('align-alt');
+    const alignRotX = document.getElementById('align-rot-x');
+    const alignRotY = document.getElementById('align-rot-y');
+    const alignRotZ = document.getElementById('align-rot-z');
+    const alignOffsetX = document.getElementById('align-offset-x');
+    const alignOffsetY = document.getElementById('align-offset-y');
+
+    const valScale = document.getElementById('val-scale');
+    const valAlt = document.getElementById('val-alt');
+    const valRotX = document.getElementById('val-rot-x');
+    const valRotY = document.getElementById('val-rot-y');
+    const valRotZ = document.getElementById('val-rot-z');
+    const valOffsetX = document.getElementById('val-offset-x');
+    const valOffsetY = document.getElementById('val-offset-y');
+
+    const snapGroundBtn = document.getElementById('snap-ground-btn');
+    const saveAlignmentBtn = document.getElementById('save-alignment-btn');
+    const resetAlignmentBtn = document.getElementById('reset-alignment-btn');
+    const deleteProjectFromInspectorBtn = document.getElementById('delete-project-from-inspector-btn');
+
+    const itemElements = new Map();
+    const markerElements = new Map();
+    const mapMarkers = [];
+
+    function setInspectorStatus(msg, type = 'info') {
+      inspectorStatusNote.textContent = msg;
+      inspectorStatusNote.className = 'inspector-status-note' + (type === 'error' ? ' error' : (type === 'success' ? ' success' : ''));
+    }
+
+    function hasSpatialModel(project) {
+      return project && (project.modelKind === '3d' || project.modelKind === '3dgs');
+    }
+
+    function getActiveProject() {
+      return projects.find((p) => p.id === activeProjectId) || null;
+    }
+
+    function applyMeterOffsetToCoords(baseCoords, eastMeters, northMeters) {
+      const lng = baseCoords[0];
+      const lat = baseCoords[1];
+      const dLat = northMeters / 111320;
+      const dLng = eastMeters / (111320 * Math.cos(lat * Math.PI / 180));
+      return [lng + dLng, lat + dLat];
+    }
+
+    function updateTerrainLayer() {
+      if (!map || !styleReady) return;
+      const enabled = toggleTerrainCb.checked;
+      const exag = Number(terrainExagInput.value) || 1.2;
+      terrainExagVal.textContent = exag.toFixed(1) + 'x';
+
+      try {
+        if (!map.getSource('mapbox-dem')) {
+          map.addSource('mapbox-dem', {
+            type: 'raster-dem',
+            url: 'mapbox://mapbox.mapbox-terrain-dem-v1',
+            tileSize: 512,
+            maxzoom: 14
+          });
+        }
+        map.setTerrain(enabled ? { source: 'mapbox-dem', exaggeration: exag } : null);
+        if (map.triggerRepaint) map.triggerRepaint();
+      } catch (err) {
+        console.error('خطأ في تفعيل خريطة التضاريس:', err);
+      }
+    }
+
+    toggleTerrainCb.addEventListener('change', updateTerrainLayer);
+    terrainExagInput.addEventListener('input', updateTerrainLayer);
+
+    function syncAlignmentLabels(p) {
+      valScale.textContent = Number(p.scale ?? 1).toFixed(2);
+      valAlt.textContent = Number(p.altitude ?? 0).toFixed(1) + ' م';
+      valRotX.textContent = `${Math.round(Number(p.rotX ?? 90))}°`;
+      valRotY.textContent = `${Math.round(Number(p.rotY ?? 0))}°`;
+      valRotZ.textContent = `${Math.round(Number(p.rotZ ?? 0))}°`;
+      valOffsetX.textContent = Number(p.offsetX ?? 0).toFixed(1) + ' م';
+      valOffsetY.textContent = Number(p.offsetY ?? 0).toFixed(1) + ' م';
+    }
+
+    function loadAlignmentIntoUI(p) {
+      alignScale.value = p.scale ?? 1;
+      alignAlt.value = p.altitude ?? 0;
+      alignRotX.value = p.rotX ?? 90;
+      alignRotY.value = p.rotY ?? 0;
+      alignRotZ.value = p.rotZ ?? 0;
+      alignOffsetX.value = p.offsetX ?? 0;
+      alignOffsetY.value = p.offsetY ?? 0;
+      inspectorModelSourceEl.textContent = 'ملف النموذج: ' + (p.modelUrl || 'غير محدد (مجسم افتراضي)');
+      syncAlignmentLabels(p);
+    }
+
+    function readAlignmentFromUI(p) {
+      p.scale = Number(alignScale.value) || 1;
+      p.altitude = Number(alignAlt.value) || 0;
+      p.rotX = Number(alignRotX.value) || 0;
+      p.rotY = Number(alignRotY.value) || 0;
+      p.rotZ = Number(alignRotZ.value) || 0;
+      p.offsetX = Number(alignOffsetX.value) || 0;
+      p.offsetY = Number(alignOffsetY.value) || 0;
+      syncAlignmentLabels(p);
+      if (map) map.triggerRepaint();
+    }
+
+    [alignScale, alignAlt, alignRotX, alignRotY, alignRotZ, alignOffsetX, alignOffsetY].forEach((el) => {
+      el.addEventListener('input', () => {
+        const p = getActiveProject();
+        if (p) readAlignmentFromUI(p);
+      });
+    });
+
+    focusModelBtn.addEventListener('click', () => {
+      const p = getActiveProject();
+      if (!p || !map) return;
+      const targetCoords = applyMeterOffsetToCoords(p.coords, p.offsetX || 0, p.offsetY || 0);
+      map.flyTo({ center: targetCoords, zoom: 18, pitch: 65, bearing: -25, essential: true });
+    });
+
+    autoFitScaleBtn.addEventListener('click', () => {
+      const p = getActiveProject();
+      if (!p) return;
+      const maxDim = Math.max(lastLoadedModelMaxDim || 1, 0.001);
+      const fitted = Number((25 / maxDim).toFixed(2));
+      p.scale = Math.min(200, Math.max(0.05, fitted));
+      alignScale.value = p.scale;
+      syncAlignmentLabels(p);
+      saveProjects();
+      setInspectorStatus(`تمت ملاءمة المقياس تلقائياً إلى ${p.scale} ليكون ارتفاع/عرض النموذج ~25 متر.`, 'success');
+      if (map) map.triggerRepaint();
+    });
+
+    toggleBboxBtn.addEventListener('click', () => {
+      showBoundingBox = !showBoundingBox;
+      toggleBboxBtn.textContent = showBoundingBox ? 'إطار الحدود: ظاهر' : 'إطار الحدود: مخفي';
+      if (activeThreeLayer && activeThreeLayer.setBboxVisible) {
+        activeThreeLayer.setBboxVisible(showBoundingBox);
+      }
+      if (map) map.triggerRepaint();
+    });
+
+    snapGroundBtn.addEventListener('click', () => {
+      const p = getActiveProject();
+      if (!p || !map) return;
+      p.snapToGround = true;
+      p.altitude = 0;
+      alignAlt.value = 0;
+      syncAlignmentLabels(p);
+      const shiftedCoords = applyMeterOffsetToCoords(p.coords, p.offsetX || 0, p.offsetY || 0);
+      let elev = 0;
+      try { elev = map.queryTerrainElevation(shiftedCoords, { exaggerated: toggleTerrainCb.checked }) || 0; } catch (e) {}
+      setInspectorStatus(`تم ربط النموذج بسطح الأرض (منسوب التضاريس: ${elev.toFixed(1)} م).`, 'success');
+      map.triggerRepaint();
+    });
+
+    saveAlignmentBtn.addEventListener('click', () => {
+      const p = getActiveProject();
+      if (!p) return;
+      readAlignmentFromUI(p);
+      saveProjects();
+      setInspectorStatus('تم حفظ إعدادات المحاذاة الجغرافية للمشروع محلياً.', 'success');
+    });
+
+    resetAlignmentBtn.addEventListener('click', () => {
+      const p = getActiveProject();
+      if (!p) return;
+      p.scale = 1; p.altitude = 0; p.rotX = 90; p.rotY = 0; p.rotZ = 0; p.offsetX = 0; p.offsetY = 0; p.snapToGround = true;
+      loadAlignmentIntoUI(p);
+      saveProjects();
+      setInspectorStatus('تمت إعادة ضبط المحاذاة إلى الوضع الافتراضي.', 'info');
+      if (map) map.triggerRepaint();
+    });
+
+    function deleteModelFromProject(projectId) {
+      const target = projects.find((p) => p.id === projectId);
+      if (!target) return;
+      if (!confirm(`هل تريد حذف النموذج المرتبط بالمشروع «${target.name}» وإبقاء المشروع على الخريطة؟`)) return;
+      const oldBlob = sessionLocalUrls.get(target.id);
+      if (oldBlob && oldBlob.startsWith('blob:')) { try { URL.revokeObjectURL(oldBlob); } catch (e) {} }
+      sessionLocalUrls.delete(target.id);
+      target.modelKind = 'none'; target.modelUrl = ''; target.altitude = 0; target.offsetX = 0; target.offsetY = 0;
+      saveProjects();
+      removeActiveThreeLayer();
+      closeSpatialInspector();
+      if (activePopup) { activePopup.remove(); activePopup = null; }
+      renderAllProjects();
+      setInspectorStatus('تم حذف النموذج من المشروع.', 'info');
+    }
+
+    function deleteProjectById(projectId) {
+      const target = projects.find((p) => p.id === projectId);
+      if (!target) return;
+      if (!confirm(`هل أنت متأكد من حذف المشروع «${target.name}» نهائياً؟`)) return;
+      const oldBlob = sessionLocalUrls.get(target.id);
+      if (oldBlob && oldBlob.startsWith('blob:')) { try { URL.revokeObjectURL(oldBlob); } catch (e) {} }
+      sessionLocalUrls.delete(target.id);
+      projects = projects.filter((p) => p.id !== projectId);
+      saveProjects();
+      if (activeProjectId === projectId) {
+        activeProjectId = null;
+        if (activePopup) { activePopup.remove(); activePopup = null; }
+        removeActiveThreeLayer();
+        closeSpatialInspector();
+      }
+      renderAllProjects();
+    }
+
+    inspectorDeleteModelBtn.addEventListener('click', () => { const p = getActiveProject(); if (p) deleteModelFromProject(p.id); });
+    deleteProjectFromInspectorBtn.addEventListener('click', () => { const p = getActiveProject(); if (p) deleteProjectById(p.id); });
+
+    function handleInspectorReplaceFile(file) {
+      const p = getActiveProject();
+      if (!p || !file) return;
+      const oldBlob = sessionLocalUrls.get(p.id);
+      if (oldBlob && oldBlob.startsWith('blob:')) { try { URL.revokeObjectURL(oldBlob); } catch (err) {} }
+      const newBlobUrl = URL.createObjectURL(file);
+      sessionLocalUrls.set(p.id, newBlobUrl);
+      sessionLocalFiles.set(p.id, file);
+      const lower = file.name.toLowerCase();
+      p.modelKind = (lower.endsWith('.ply') || lower.endsWith('.splat') || lower.endsWith('.ksplat')) ? '3dgs' : '3d';
+      p.modelUrl = file.name;
+      saveProjects();
+      inspectorModelSourceEl.textContent = 'ملف النموذج: ' + file.name;
+      renderAllProjects();
+      openSpatialInspector(p);
+      setInspectorStatus(`تم استبدال النموذج بالملف المحلي «${file.name}» وبدء تحميله...`, 'info');
+    }
+
+    inspectorReplaceFileBtn.addEventListener('click', () => {
+      inspectorReplaceFileInput.value = '';
+      inspectorReplaceFileInput.click();
+    });
+    inspectorReplaceFileInput.addEventListener('change', (e) => handleInspectorReplaceFile(e.target.files && e.target.files[0]));
+    inspectorReplaceFileInput.addEventListener('input', (e) => handleInspectorReplaceFile(e.target.files && e.target.files[0]));
+
+    function createGeoThreeLayer(project) {
+      const layerId = 'active-geo-3d-model';
+      const esm = window.THREE_ESM;
+
+      return {
+        id: layerId,
+        type: 'custom',
+        renderingMode: '3d',
+        setBboxVisible: function (vis) {
+          if (this.bboxHelper) this.bboxHelper.visible = Boolean(vis);
+        },
+        onAdd: function (mapInstance, gl) {
+          if (!esm || !esm.THREE) {
+            setInspectorStatus('مكتبة Three.js ESM لم تجهز بعد، جارٍ الانتظار...', 'info');
+            return;
+          }
+          const THREE = esm.THREE;
+          this.map = mapInstance;
+          this.camera = new THREE.Camera();
+          this.scene = new THREE.Scene();
+          this.modelRoot = new THREE.Group();
+          this.scene.add(this.modelRoot);
+
+          const hemi = new THREE.HemisphereLight(0xffffff, 0x334155, 1.6);
+          this.scene.add(hemi);
+          const dir = new THREE.DirectionalLight(0xffffff, 1.4);
+          dir.position.set(50, -80, 120).normalize();
+          this.scene.add(dir);
+
+          const attachBbox = (obj) => {
+            if (this.bboxHelper) {
+              this.scene.remove(this.bboxHelper);
+              this.bboxHelper = null;
+            }
+            const box = new THREE.Box3().setFromObject(obj);
+            if (!box.isEmpty()) {
+              const size = box.getSize(new THREE.Vector3());
+              lastLoadedModelMaxDim = Math.max(size.x, size.y, size.z, 0.001);
+              const helper = new THREE.Box3Helper(box, 0x38bdf8);
+              helper.visible = showBoundingBox;
+              this.scene.add(helper);
+              this.bboxHelper = helper;
+            }
+          };
+
+          const normalizeOrigin = (obj) => {
+            obj.updateMatrixWorld(true);
+            const box = new THREE.Box3().setFromObject(obj);
+            if (box.isEmpty()) return;
+            const center = box.getCenter(new THREE.Vector3());
+            obj.position.x -= center.x;
+            obj.position.z -= center.z;
+            obj.position.y -= box.min.y;
+            obj.updateMatrixWorld(true);
+          };
+
+          const buildFallback = (isGs) => {
+            this.modelRoot.clear();
+            if (isGs) {
+              const count = 1400;
+              const pos = new Float32Array(count * 3);
+              const col = new Float32Array(count * 3);
+              for (let i = 0; i < count; i++) {
+                const r = 12 * Math.pow(Math.random(), 0.7);
+                const th = Math.random() * Math.PI * 2;
+                pos[i * 3] = Math.cos(th) * r;
+                pos[i * 3 + 1] = Math.random() * 16;
+                pos[i * 3 + 2] = Math.sin(th) * r;
+                col[i * 3] = 0.98;
+                col[i * 3 + 1] = 0.65 + Math.random() * 0.3;
+                col[i * 3 + 2] = 0.1 + Math.random() * 0.4;
+              }
+              const geo = new THREE.BufferGeometry();
+              geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+              geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+              const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 2.4, vertexColors: true, transparent: true, opacity: 0.92 }));
+              this.modelRoot.add(pts);
+            } else {
+              const geo = new THREE.BoxGeometry(18, 18, 18);
+              geo.translate(0, 9, 0);
+              const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x38bdf8, metalness: 0.2, roughness: 0.45, transparent: true, opacity: 0.85 }));
+              const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0x0f172a }));
+              this.modelRoot.add(mesh, wire);
+            }
+            attachBbox(this.modelRoot);
+          };
+
+          this.renderer = new THREE.WebGLRenderer({
+            canvas: mapInstance.getCanvas(),
+            context: gl,
+            antialias: true
+          });
+          this.renderer.autoClear = false;
+
+          const localFile = sessionLocalFiles.get(project.id) || null;
+          const resolvedUrl = sessionLocalUrls.get(project.id) || (project.modelUrl || '').trim();
+          const hint = (project.modelUrl || '').toLowerCase();
+          const lower = resolvedUrl.toLowerCase();
+
+          const applyLoadedGltf = (gltf) => {
+            this.modelRoot.clear();
+            const sceneObj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+            if (!sceneObj) { buildFallback(false); setInspectorStatus('الملف لا يحتوي على مشهد صالح.', 'error'); return; }
+            normalizeOrigin(sceneObj);
+            this.modelRoot.add(sceneObj);
+            attachBbox(sceneObj);
+            setInspectorStatus(`تم تحميل النموذج بنجاح (أكبر بُعد: ${lastLoadedModelMaxDim.toFixed(2)}). اضغط «ملاءمة الحجم» إذا كان صغيراً أو كبيراً.`, 'success');
+            this.map.triggerRepaint();
+          };
+
+          const applyLoadedPly = (geo) => {
+            this.modelRoot.clear();
+            geo.computeVertexNormals();
+            const hasColor = Boolean(geo.attributes.color);
+            const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+              size: 1.8, vertexColors: hasColor, color: hasColor ? 0xffffff : 0xfbbf24, transparent: true, opacity: 0.92
+            }));
+            normalizeOrigin(pts);
+            this.modelRoot.add(pts);
+            attachBbox(pts);
+            setInspectorStatus(`تم تحميل سحابة النقاط 3DGS (نقاط: ${geo.attributes.position.count}).`, 'success');
+            this.map.triggerRepaint();
+          };
+
+          if (localFile) {
+            const fname = (localFile.name || '').toLowerCase();
+            const isPly = fname.endsWith('.ply') || project.modelKind === '3dgs';
+            setInspectorStatus(`جارٍ قراءة الملف المحلي «${localFile.name}»...`, 'info');
+            localFile.arrayBuffer().then((buf) => {
+              if (isPly) {
+                const loader = new esm.PLYLoader();
+                const geo = loader.parse(buf);
+                applyLoadedPly(geo);
+              } else {
+                const loader = new esm.GLTFLoader();
+                const draco = new esm.DRACOLoader();
+                draco.setDecoderPath('https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/');
+                loader.setDRACOLoader(draco);
+                loader.parse(buf, '', applyLoadedGltf, (err) => {
+                  console.error('فشل تحليل GLB المحلي:', err);
+                  buildFallback(false);
+                  setInspectorStatus('فشل تحليل GLB/GLTF المحلي: ' + (err && err.message ? err.message : 'صيغة غير مدعومة'), 'error');
+                  this.map.triggerRepaint();
+                });
+              }
+            }).catch((err) => {
+              console.error('فشل قراءة الملف المحلي:', err);
+              buildFallback(isPly);
+              setInspectorStatus('تعذر قراءة الملف المحلي: ' + (err && err.message ? err.message : ''), 'error');
+            });
+            return;
+          }
+
+          if (!resolvedUrl || (!resolvedUrl.startsWith('blob:') && !/^https?:\/\//i.test(resolvedUrl))) {
+            buildFallback(project.modelKind === '3dgs');
+            setInspectorStatus('مجسم معاينة (مكعب 18م) مع إطار حدود. استخدم «استبدال GLB/PLY» لرفع ملفك المحلي.', 'info');
+            return;
+          }
+
+          if (hint.includes('.glb') || hint.includes('.gltf') || lower.includes('.glb') || lower.includes('.gltf') || project.modelKind === '3d') {
+            setInspectorStatus('جارٍ تحميل نموذج 3D (GLB/GLTF + Draco)...', 'info');
+            const loader = new esm.GLTFLoader();
+            const draco = new esm.DRACOLoader();
+            draco.setDecoderPath('https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/');
+            loader.setDRACOLoader(draco);
+            loader.load(resolvedUrl, applyLoadedGltf, undefined, (err) => {
+              console.error('فشل تحميل GLB/GLTF:', err);
+              buildFallback(false);
+              setInspectorStatus('فشل تحميل GLB/GLTF: ' + (err && err.message ? err.message : 'تحقق من صيغة الملف أو CORS'), 'error');
+              this.map.triggerRepaint();
+            });
+            return;
+          }
+
+          if (hint.includes('.ply') || lower.includes('.ply') || project.modelKind === '3dgs') {
+            setInspectorStatus('جارٍ تحميل سحابة نقاط 3DGS (PLY)...', 'info');
+            const loader = new esm.PLYLoader();
+            loader.load(resolvedUrl, applyLoadedPly, undefined, (err) => {
+              console.error('فشل تحميل PLY:', err);
+              buildFallback(true);
+              setInspectorStatus('فشل تحميل PLY: ' + (err && err.message ? err.message : 'خطأ غير معروف'), 'error');
+              this.map.triggerRepaint();
+            });
+            return;
+          }
+
+          buildFallback(project.modelKind === '3dgs');
+        },
+        render: function (gl, matrix) {
+          if (!esm || !esm.THREE || !this.renderer || !this.scene) return;
+          const THREE = esm.THREE;
+          const p = getActiveProject();
+          if (!p || p.id !== project.id) return;
+
+          // Backup GL state that Mapbox GL JS relies on
+          const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM);
+          const prevArrayBuffer = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
+          const prevElementBuffer = gl.getParameter(gl.ELEMENT_ARRAY_BUFFER_BINDING);
+          const prevVertexArray = gl.getParameter(gl.VERTEX_ARRAY_BINDING);
+
+          const shiftedCoords = applyMeterOffsetToCoords(p.coords, p.offsetX || 0, p.offsetY || 0);
+          let terrainElev = 0;
+          if (p.snapToGround !== false && toggleTerrainCb.checked) {
+            try { terrainElev = this.map.queryTerrainElevation(shiftedCoords, { exaggerated: true }) || 0; } catch (e) {}
+          }
+
+          const totalAlt = terrainElev + (Number(p.altitude) || 0);
+          const merc = mapboxgl.MercatorCoordinate.fromLngLat(shiftedCoords, totalAlt);
+          const scaleUnits = merc.meterInMercatorCoordinateUnits() * (Number(p.scale) || 1);
+
+          const rx = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(1, 0, 0), ((Number(p.rotX ?? 90)) * Math.PI) / 180);
+          const ry = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(0, 1, 0), ((Number(p.rotY ?? 0)) * Math.PI) / 180);
+          const rz = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(0, 0, 1), ((Number(p.rotZ ?? 0)) * Math.PI) / 180);
+
+          const m = new THREE.Matrix4().fromArray(matrix);
+          const l = new THREE.Matrix4()
+            .makeTranslation(merc.x, merc.y, merc.z)
+            .scale(new THREE.Vector3(scaleUnits, -scaleUnits, scaleUnits))
+            .multiply(rx).multiply(ry).multiply(rz);
+
+          this.camera.projectionMatrix = m.multiply(l);
+          this.renderer.resetState();
+          this.renderer.render(this.scene, this.camera);
+
+          // Restore GL state for Mapbox
+          gl.useProgram(prevProgram);
+          gl.bindBuffer(gl.ARRAY_BUFFER, prevArrayBuffer);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, prevElementBuffer);
+          if (gl.bindVertexArray) gl.bindVertexArray(prevVertexArray);
+        }
+      };
+    }
+
+    function removeActiveThreeLayer() {
+      if (map && activeThreeLayer && map.getLayer(activeThreeLayer.id)) {
+        map.removeLayer(activeThreeLayer.id);
+      }
+      activeThreeLayer = null;
+    }
+
+    function mountActiveThreeLayer(project) {
+      if (!map || !styleReady || !hasSpatialModel(project)) {
+        removeActiveThreeLayer();
+        return;
+      }
+      removeActiveThreeLayer();
+      activeThreeLayer = createGeoThreeLayer(project);
+      map.addLayer(activeThreeLayer);
+    }
+
+    function closeSpatialInspector() { inspectorEl.classList.remove('open'); }
+    inspectorCloseBtn.addEventListener('click', closeSpatialInspector);
+
+    function openSpatialInspector(project) {
+      if (!hasSpatialModel(project)) { closeSpatialInspector(); return; }
+      const isGs = project.modelKind === '3dgs';
+      inspectorBadge.textContent = isGs ? '3DGS' : '3D';
+      inspectorBadge.className = 'model-badge ' + (isGs ? 'badge-3dgs' : 'badge-3d');
+      inspectorTitle.textContent = project.name || 'نموذج جغرافي';
+      loadAlignmentIntoUI(project);
+      inspectorEl.classList.add('open');
+      mountActiveThreeLayer(project);
+    }
+
+    function renderMarkerContent(el) {
+      el.innerHTML = '';
+      if (currentLogoSrc) {
+        const img = document.createElement('img');
+        img.src = currentLogoSrc; img.alt = 'دبوس الشعار';
+        el.appendChild(img);
+      } else {
+        const span = document.createElement('span');
+        span.className = 'marker-fallback'; span.textContent = 'م';
+        el.appendChild(span);
+      }
+    }
+
+    function applyLogoToUI(src, persist = true) {
+      currentLogoSrc = src || '';
+      if (persist) {
+        try {
+          if (currentLogoSrc && currentLogoSrc.length < 1500000) localStorage.setItem(LOGO_STORAGE_KEY, currentLogoSrc);
+          else if (!currentLogoSrc) localStorage.removeItem(LOGO_STORAGE_KEY);
+        } catch (e) {}
+      }
+      if (currentLogoSrc) {
+        logoPreview.src = currentLogoSrc; logoPreview.style.display = 'block'; logoPlaceholder.style.display = 'none';
+      } else {
+        logoPreview.removeAttribute('src'); logoPreview.style.display = 'none'; logoPlaceholder.style.display = 'block';
+      }
+      markerElements.forEach((markerEl) => renderMarkerContent(markerEl));
+    }
+
+    logoUploadBtn.addEventListener('click', () => { logoFileInput.value = ''; logoFileInput.click(); });
+    logoFileInput.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => applyLogoToUI(ev.target.result);
+      reader.readAsDataURL(file);
+    });
+
+    function handlePickedAddModelFile(file) {
+      if (!file) return;
+      if (selectedLocalModelUrl) {
+        try { URL.revokeObjectURL(selectedLocalModelUrl); } catch (err) {}
+      }
+      selectedLocalModelFile = file;
+      selectedLocalModelUrl = URL.createObjectURL(file);
+      selectedLocalModelName = file.name;
+      modelFileNameEl.textContent = file.name;
+      modelUrlInput.value = file.name;
+      const lower = file.name.toLowerCase();
+      if (modelKindSelect.value === 'none') {
+        modelKindSelect.value = (lower.endsWith('.ply') || lower.endsWith('.splat') || lower.endsWith('.ksplat')) ? '3dgs' : '3d';
+      }
+    }
+
+    pickModelFileBtn.addEventListener('click', () => {
+      modelFileInput.value = '';
+      modelFileInput.click();
+    });
+    modelFileInput.addEventListener('change', (e) => handlePickedAddModelFile(e.target.files && e.target.files[0]));
+    modelFileInput.addEventListener('input', (e) => handlePickedAddModelFile(e.target.files && e.target.files[0]));
+
+    function clearMapMarkers() {
+      mapMarkers.forEach((m) => m.remove());
+      mapMarkers.length = 0; itemElements.clear(); markerElements.clear();
+    }
+
+    function renderAllProjects() {
+      listEl.innerHTML = '';
+      clearMapMarkers();
+
+      projects.forEach((project) => {
+        const li = document.createElement('li');
+        li.className = 'project-item' + (project.id === activeProjectId ? ' active' : '');
+
+        const topDiv = document.createElement('div');
+        topDiv.className = 'project-item-top';
+        const titleDiv = document.createElement('div');
+        titleDiv.className = 'project-title'; titleDiv.textContent = project.name;
+        topDiv.appendChild(titleDiv);
+
+        const badgesWrap = document.createElement('div');
+        badgesWrap.className = 'project-badges';
+        if (project.modelKind === '3dgs') {
+          const b = document.createElement('span'); b.className = 'model-badge badge-3dgs'; b.textContent = '3DGS'; badgesWrap.appendChild(b);
+        } else if (project.modelKind === '3d') {
+          const b = document.createElement('span'); b.className = 'model-badge badge-3d'; b.textContent = '3D'; badgesWrap.appendChild(b);
+        }
+        topDiv.appendChild(badgesWrap);
+
+        const metaDiv = document.createElement('div');
+        metaDiv.className = 'project-meta';
+        metaDiv.textContent = `${project.type || 'مشروع مساحي'}${project.year ? ' • ' + project.year : ''}`;
+
+        const footerDiv = document.createElement('div');
+        footerDiv.className = 'project-item-footer';
+        const coordSpan = document.createElement('span');
+        coordSpan.className = 'project-meta';
+        coordSpan.textContent = Array.isArray(project.coords) ? `${project.coords[1].toFixed(4)}, ${project.coords[0].toFixed(4)}` : '';
+        footerDiv.appendChild(coordSpan);
+
+        const delProjBtn = document.createElement('button');
+        delProjBtn.type = 'button'; delProjBtn.className = 'mini-del-btn'; delProjBtn.textContent = 'حذف المشروع';
+        delProjBtn.addEventListener('click', (ev) => { ev.stopPropagation(); deleteProjectById(project.id); });
+        footerDiv.appendChild(delProjBtn);
+
+        li.appendChild(topDiv); li.appendChild(metaDiv); li.appendChild(footerDiv);
+        li.addEventListener('click', () => openProjectCard(project));
+        listEl.appendChild(li);
+        itemElements.set(project.id, li);
+
+        if (map && Array.isArray(project.coords) && project.coords.length === 2) {
+          const markerEl = document.createElement('div');
+          markerEl.className = 'custom-logo-marker' + (project.id === activeProjectId ? ' active-marker' : '');
+          renderMarkerContent(markerEl);
+          const marker = new mapboxgl.Marker({ element: markerEl }).setLngLat(project.coords).addTo(map);
+          markerEl.addEventListener('click', (ev) => { ev.stopPropagation(); openProjectCard(project); });
+          markerElements.set(project.id, markerEl);
+          mapMarkers.push(marker);
+        }
+      });
+    }
+
+    function openProjectCard(project) {
+      activeProjectId = project.id;
+      if (activePopup) { activePopup.remove(); activePopup = null; }
+
+      const kindLabel = project.modelKind === '3dgs' ? 'نموذج 3DGS' : (project.modelKind === '3d' ? 'نموذج ثلاثي الأبعاد 3D' : 'خريطة فقط');
+      const popupContainer = document.createElement('div');
+      const addLine = (label, value, isTitle = false) => {
+        const div = document.createElement('div');
+        div.className = isTitle ? 'popup-title' : 'popup-row';
+        if (isTitle) div.textContent = value || '';
+        else {
+          const strong = document.createElement('strong'); strong.textContent = label + ': ';
+          div.appendChild(strong); div.appendChild(document.createTextNode(value || '-'));
+        }
+        popupContainer.appendChild(div);
+      };
+      addLine('', project.name, true);
+      addLine('النوع', project.type);
+      addLine('السنة', project.year);
+      addLine('النطاق/المساحة', project.area);
+      addLine('التمثيل', kindLabel);
+      addLine('ملاحظات', project.notes);
+
+      const actionsDiv = document.createElement('div');
+      actionsDiv.className = 'popup-actions';
+
+      if (hasSpatialModel(project)) {
+        const openAlignBtn = document.createElement('button');
+        openAlignBtn.type = 'button'; openAlignBtn.className = 'btn btn-accent';
+        openAlignBtn.style.fontSize = '11px'; openAlignBtn.style.padding = '5px 8px'; openAlignBtn.textContent = 'أدوات المحاذاة';
+        openAlignBtn.addEventListener('click', (ev) => { ev.stopPropagation(); openSpatialInspector(project); });
+        actionsDiv.appendChild(openAlignBtn);
+
+        const delModelBtn = document.createElement('button');
+        delModelBtn.type = 'button'; delModelBtn.className = 'btn btn-warning';
+        delModelBtn.style.fontSize = '11px'; delModelBtn.style.padding = '5px 8px'; delModelBtn.textContent = 'حذف النموذج';
+        delModelBtn.addEventListener('click', (ev) => { ev.stopPropagation(); deleteModelFromProject(project.id); });
+        actionsDiv.appendChild(delModelBtn);
+      }
+
+      const delProjPopupBtn = document.createElement('button');
+      delProjPopupBtn.type = 'button'; delProjPopupBtn.className = 'btn btn-danger';
+      delProjPopupBtn.style.fontSize = '11px'; delProjPopupBtn.style.padding = '5px 8px'; delProjPopupBtn.textContent = 'حذف المشروع';
+      delProjPopupBtn.addEventListener('click', (ev) => { ev.stopPropagation(); deleteProjectById(project.id); });
+      actionsDiv.appendChild(delProjPopupBtn);
+      popupContainer.appendChild(actionsDiv);
+
+      if (map && Array.isArray(project.coords) && project.coords.length === 2) {
+        activePopup = new mapboxgl.Popup({ offset: 25 }).setLngLat(project.coords).setDOMContent(popupContainer).addTo(map);
+        map.flyTo({
+          center: project.coords,
+          zoom: hasSpatialModel(project) ? 17.5 : 15,
+          pitch: hasSpatialModel(project) ? 62 : 0,
+          bearing: hasSpatialModel(project) ? -18 : 0,
+          essential: true
+        });
+      }
+
+      itemElements.forEach((el) => el.classList.remove('active'));
+      const selectedItem = itemElements.get(project.id);
+      if (selectedItem) { selectedItem.classList.add('active'); selectedItem.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+
+      markerElements.forEach((el) => el.classList.remove('active-marker'));
+      const selectedMarker = markerElements.get(project.id);
+      if (selectedMarker) selectedMarker.classList.add('active-marker');
+
+      if (hasSpatialModel(project)) openSpatialInspector(project);
+      else { removeActiveThreeLayer(); closeSpatialInspector(); }
+    }
+
+    function initOrUpdateMap(rawToken) {
+      const token = (rawToken || '').trim();
+      if (!token) {
+        tokenStatus.textContent = 'بانتظار لصق التوكن'; tokenStatus.classList.remove('active');
+        setOverlayNotice('يرجى لصق توكن Mapbox في الشريط السفلي ثم الضغط على «تفعيل الخريطة» لعرض الخريطة والتضاريس.', false);
+        return;
+      }
+      if (typeof mapboxgl === 'undefined') { setOverlayNotice('تعذر تحميل مكتبة Mapbox GL JS.', true); return; }
+
+      mapboxgl.accessToken = token;
+      saveToken(token);
+      tokenStatus.textContent = 'التوكن مفعّل'; tokenStatus.classList.add('active');
+      setOverlayNotice('');
+
+      const centerCoords = (projects[0] && Array.isArray(projects[0].coords) && projects[0].coords.length === 2) ? projects[0].coords : [49.102, 14.542];
+
+      if (!map) {
+        map = new mapboxgl.Map({
+          container: 'map',
+          style: 'mapbox://styles/mapbox/satellite-streets-v12',
+          center: centerCoords,
+          zoom: 13,
+          pitch: 45,
+          antialias: true
+        });
+        map.addControl(new mapboxgl.NavigationControl({ visualizePitch: true }), 'top-left');
+
+        map.on('style.load', () => {
+          styleReady = true;
+          setOverlayNotice('');
+          updateTerrainLayer();
+          renderAllProjects();
+          const current = getActiveProject();
+          if (current && hasSpatialModel(current)) mountActiveThreeLayer(current);
+        });
+
+        map.on('error', (ev) => {
+          const msg = (ev && ev.error && ev.error.message) ? ev.error.message : 'تعذر تحميل البلاطات أو التضاريس.';
+          setOverlayNotice('تنبيه الخريطة والتضاريس: ' + msg, true);
+        });
+
+        map.on('click', (e) => {
+          if (!isPickingLocation) return;
+          const lng = Number(e.lngLat.lng.toFixed(6));
+          const lat = Number(e.lngLat.lat.toFixed(6));
+          pickedCoords = [lng, lat];
+          coordsReadout.textContent = `تم التحديد: [${lng}, ${lat}]`;
+          if (draftMarker) draftMarker.remove();
+          draftMarker = new mapboxgl.Marker({ color: '#f59e0b' }).setLngLat(pickedCoords).addTo(map);
+          stopPickingMode();
+        });
+      } else {
+        styleReady = false;
+        map.setStyle('mapbox://styles/mapbox/satellite-streets-v12');
+      }
+    }
+
+    applyTokenBtn.addEventListener('click', () => initOrUpdateMap(tokenInput.value));
+    tokenInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); initOrUpdateMap(tokenInput.value); } });
+    tokenInput.addEventListener('paste', () => { setTimeout(() => { if (tokenInput.value.trim().length > 10) initOrUpdateMap(tokenInput.value); }, 0); });
+
+    clearTokenBtn.addEventListener('click', () => {
+      tokenInput.value = ''; saveToken(''); tokenStatus.textContent = 'تم مسح التوكن'; tokenStatus.classList.remove('active');
+      if (map) { removeActiveThreeLayer(); clearMapMarkers(); map.remove(); map = null; styleReady = false; }
+      setOverlayNotice('تم مسح توكن Mapbox.', false);
+    });
+
+    function stopPickingMode() {
+      isPickingLocation = false; pickLocationBtn.classList.remove('picking');
+      pickLocationBtn.textContent = 'تحديد الموقع بالضغط على الخريطة'; mapContainerEl.classList.remove('picking-mode');
+    }
+
+    function resetAddForm() {
+      addPanel.reset(); pickedCoords = null; coordsReadout.textContent = 'لم يُحدد موقع بعد';
+      modelKindSelect.value = 'none'; selectedLocalModelUrl = ''; selectedLocalModelName = ''; selectedLocalModelFile = null;
+      modelFileNameEl.textContent = 'لم يُختر ملف محلي';
+      if (draftMarker) { draftMarker.remove(); draftMarker = null; }
+      stopPickingMode();
+    }
+
+    toggleAddBtn.addEventListener('click', () => { addPanel.classList.toggle('open'); if (!addPanel.classList.contains('open')) resetAddForm(); });
+    cancelAddBtn.addEventListener('click', () => { addPanel.classList.remove('open'); resetAddForm(); });
+
+    pickLocationBtn.addEventListener('click', () => {
+      if (!map) { setOverlayNotice('يرجى تفعيل الخريطة بإدخال توكن Mapbox أولاً.', true); return; }
+      isPickingLocation = !isPickingLocation;
+      if (isPickingLocation) {
+        pickLocationBtn.classList.add('picking'); pickLocationBtn.textContent = 'انقر الآن على موقع المشروع في الخريطة...';
+        mapContainerEl.classList.add('picking-mode');
+      } else stopPickingMode();
+    });
+
+    addPanel.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = document.getElementById('proj-name').value.trim();
+      if (!name) return;
+      if (!pickedCoords) { alert('يرجى تحديد الموقع على الخريطة أولاً.'); return; }
+
+      const newId = Date.now();
+      const typedUrl = modelUrlInput.value.trim();
+      if (selectedLocalModelUrl) sessionLocalUrls.set(newId, selectedLocalModelUrl);
+      if (selectedLocalModelFile) sessionLocalFiles.set(newId, selectedLocalModelFile);
+
+      const newProject = {
+        id: newId, name, coords: pickedCoords,
+        type: document.getElementById('proj-type').value.trim(),
+        year: document.getElementById('proj-year').value.trim(),
+        area: document.getElementById('proj-area').value.trim(),
+        notes: document.getElementById('proj-notes').value.trim(),
+        modelKind: modelKindSelect.value,
+        modelUrl: typedUrl || selectedLocalModelName || '',
+        altitude: Number(document.getElementById('proj-altitude').value) || 0,
+        rotX: 90, rotY: 0, rotZ: Number(document.getElementById('proj-rotation').value) || 0,
+        scale: Number(document.getElementById('proj-scale').value) || 1,
+        offsetX: 0, offsetY: 0, snapToGround: true
+      };
+
+      projects.unshift(newProject);
+      saveProjects();
+      renderAllProjects();
+      addPanel.classList.remove('open');
+      resetAddForm();
+      openProjectCard(newProject);
+    });
+
+    exportJsonBtn.addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(projects, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'projects-data.json'; a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    try { const savedLogo = localStorage.getItem(LOGO_STORAGE_KEY); if (savedLogo) applyLogoToUI(savedLogo, false); } catch (e) {}
+
+    window.addEventListener('three-esm-ready', () => {
+      const current = getActiveProject();
+      if (current && hasSpatialModel(current) && map && styleReady) mountActiveThreeLayer(current);
+    });
+
+    renderAllProjects();
+    const initialToken = loadSavedToken();
+    if (initialToken) { tokenInput.value = initialToken; initOrUpdateMap(initialToken); }
+    else setOverlayNotice('يرجى لصق توكن Mapbox في الشريط السفلي ثم الضغط على «تفعيل الخريطة».', false);
+  </script>
+</body>
+</html>
